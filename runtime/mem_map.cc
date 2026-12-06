@@ -419,6 +419,16 @@ MemMap* MemMap::MapFileAtAddress(uint8_t* expected_ptr,
     CHECK_EQ(0, flags & MAP_FIXED);
     // Don't bother checking for an overlapping region here. We'll
     // check this if required after the fact inside CheckMapRequest.
+#ifndef __ANDROID__
+    // B8000 host: Linux >= 6.x ignores an mmap hint below mmap_base, so the
+    // boot image would not land at its recorded address and -Xnorelocate
+    // would abort.  The only caller passing a non-null expected_ptr without
+    // reuse is the image loader, and that address is the image's own (free)
+    // location, so MAP_FIXED is safe here.
+    if (expected_ptr != nullptr) {
+      flags |= MAP_FIXED;
+    }
+#endif
   }
 
   if (byte_count == 0) {
@@ -923,7 +933,9 @@ void* MemMap::MapInternal(void* addr,
   UNUSED(low_4gb);
 #endif
   DCHECK_ALIGNED(length, kPageSize);
-  if (low_4gb) {
+  if (low_4gb && addr == nullptr) {
+    // B8000: a caller may force a known low address with MAP_FIXED; only the
+    // no-address (low-4G allocator) path must not carry MAP_FIXED.
     DCHECK_EQ(flags & MAP_FIXED, 0);
   }
   // TODO:
